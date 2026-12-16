@@ -1,55 +1,71 @@
 # Anima Smart Adapter
 
-Одна дополнительная нода для Ultimate Lora Loader (Civitai) от StoneZol.
-После установки в custom_nodes перезапустите ComfyUI и найдите Anima Smart Adapter в loaders/anima.
+Use Anima LoRAs from different generations in a single [Ultimate Lora Loader (Civitai)](https://github.com/StoneZol/comfyui-ultimate-lora-loader-civitai-toolkit-supported) stack. Pick files and adjust their strengths in Ultimate as usual. Anima Smart Adapter maps each enabled LoRA to the connected Anima model in memory. It leaves the original files untouched and creates no converted copies.
 
-## Подключение
+## Installation
 
+1. Install Ultimate Lora Loader (Civitai) by StoneZol.
+2. Place or symlink this project under `ComfyUI/custom_nodes/comfy-anima-smart-adapter`. Make sure `safetensors` is installed in ComfyUI's Python environment.
+3. Restart ComfyUI and search for **Anima Smart Adapter** under `loaders/anima`.
+
+The block maps are bundled. You can run your first generation without installing a separate remapper or scanning the library.
+
+## Wiring
+
+```text
+Load Diffusion Model
+  MODEL ──┬──────────────────────────► Anima Smart Adapter · base_model
+          └─► Ultimate · model
+              Ultimate · MODEL ──────► Anima Smart Adapter · ultimate_model
+
+Anima Smart Adapter · model  ────────► KSampler · model
+Anima Smart Adapter · report ────────► Preview Any  (optional)
 ```
-Load Diffusion Model ──┬──► base_model      ┌──────────────► KSampler
-                       │    Smart Adapter ──┘ model
-                       └──► Ultimate ─MODEL─► ultimate_model
-```
 
-Подайте один и тот же выход MODEL на base_model и на вход model Ultimate.
-Выход MODEL Ultimate соедините напрямую с ultimate_model. MODEL адаптера идёт в KSampler
-или следующий патч, например Anima Regional Conditioning. CLIP идёт как обычно от Ultimate
-к текстовым энкодерам. Если LoRA не затрагивают CLIP, его можно вести прямо от загрузчика CLIP.
-Выход report подключите к Preview Any для просмотра применённых весов и потерь.
+**Branch the same MODEL output** into Ultimate and `base_model`. Connect Ultimate's MODEL output directly to `ultimate_model`. If you use a model patch such as Anima Regional Conditioning, place it between the adapter and KSampler.
 
-Принимается один UltimateLoraLoaderCivitai с обычным встроенным списком loras_data.
-Адаптер читает выбранные строки из задания по ленивой ссылке, сохраняя порядок и strengthModel.
-Выключенные строки и нулевые веса MODEL пропускаются. Если другой потребитель запрашивает
-CLIP или MODEL Ultimate, сам Ultimate тоже выполнится. Его патчи MODEL в результат адаптера
-не добавляются. При обходе Ultimate подключите базу напрямую к сэмплеру или выключите строки.
-Чтобы выключить адаптер для обычного стека, подключите выход Ultimate напрямую к сэмплеру.
+Keep your usual CLIP connections. If a LoRA modifies CLIP, route CLIP through Ultimate to your text encoders. For model-only LoRAs, you can connect the CLIP loader directly to the encoders.
 
-## Каталог
+The adapter reads the built-in `loras_data` list from one connected `UltimateLoraLoaderCivitai` node. It applies the stack once to `base_model`, preserving row order and MODEL strengths. Disabled rows and rows with zero MODEL strength are skipped. Ultimate may also run if another branch needs its CLIP or MODEL output.
 
-Sync library запускает в фоне проверку .safetensors в loras, checkpoints и diffusion_models
-из путей ComfyUI. Первый раз SHA-256 читает файлы целиком, что на большой библиотеке
-может занять время. Повторный запуск пропускает неизменённые размер и mtime.
-Verify all SHA-256 заново проверяет содержимое, в том числе при сохранённых датах.
-По совпадению хеша используются данные предыдущего анализа. Индекс с путями и ошибками
-лежит в user/anima-smart-adapter/index.json. После замены весов по прежнему пути выполните
-синхронизацию. При замене самой базовой модели также обновите кеш её загрузчика.
+To compare with standard loading, connect Ultimate's MODEL output directly to the sampler. For a baseline with no LoRAs, use the base model directly or disable all rows in Ultimate.
 
-Запуск возможен до сканирования. Цель определяется по подключённой Anima.
-Каталог показывает покрытие блоков, совпадение числа блоков не подтверждает семейство.
-Выбирайте LoRA Anima. Для неполных наборов блоков укажите исходное число в source_overrides,
-например 1=28,3=40. Нумерация с единицы, включая выключенные строки. После перестановки
-проверьте номера. Если LoRA от 40 блоков обучалась только на первых 28, укажите 40 вручную.
+## How remapping works
 
-## Карты и ограничения
+The connected Anima model determines the target block count. For example, with Anima 2.9B as the target, each row follows these rules.
 
-Поддерживаются ключи .blocks.N. и _blocks_N_. llm_adapter пропускается при перенумерации.
-Прямой перенос использует сохранённые блоки без копирования в новые.
-experimental_reverse по умолчанию выключен. При включении патчи вставленных блоков
-отбрасываются, report показывает число блоков и тензоров. Визуальный эффект может измениться.
-Оригиналы на диске не перезаписываются. Дополнительные копии LoRA не создаются.
+| LoRA source | Result on a 40-block model |
+| --- | --- |
+| Original Anima (28 blocks) | Maps the 28 original blocks to their corresponding positions. The 12 inserted blocks receive no LoRA patches. |
+| Anima 2.9B (40 blocks) | Applies the LoRA at its original block positions. |
+| Anima 3.8B (52 blocks) | Stops unless `experimental_reverse` is enabled. Reverse mapping discards patches for the 12 inserted blocks. |
+| Unknown block count | Stops and identifies the row that needs a source override. |
 
-Карты из [ComfyUI-Anima-Remap](https://github.com/shin131002/ComfyUI-Anima-Remap)
-сохранены с лицензией в mapping/LICENSE. Карта 28→40 официальная, 40→52 реконструирована
-автором ремаппера. Переход 28→52 собирается автоматически. Для совместимого расширения
-добавьте expand_manifest_OLD_NEW.json с old_block_count, new_block_count и insertion_positions
-в mapping и перезапустите ComfyUI. Отдельная установка ремаппера не требуется.
+**Reverse mapping is lossy** and defaults to off. Connect `report` to Preview Any to see each file's strength, source and target block counts, applied patch count, and discarded block and tensor counts. These counts cannot predict how much the character or style will change.
+
+### Source detection and overrides
+
+Use Anima LoRAs only. The adapter checks the base model family, but it infers a LoRA's generation from the block indices in its tensor keys. File names, folder names, and Civitai metadata are optional. An unrelated architecture can have the same block count.
+
+Leave `source_overrides` empty for automatic detection. For partial LoRAs, enter the Ultimate row number and the **original model's block count**. For example, `1=28,3=40` assigns 28 blocks to the first row and 40 to the third. Rows start at 1 and include disabled entries. Review overrides after reordering the stack.
+
+A 40-block LoRA trained only on blocks 0–27 can look like a 28-block LoRA. If it occupies the second row, use `2=40`.
+
+## Library sync
+
+Both buttons run a background scan of all `.safetensors` files in ComfyUI's configured `loras`, `checkpoints`, and `diffusion_models` paths. Files from other model families are included. An unknown block count does not necessarily mean a file is damaged.
+
+- **Sync library** reads each file in full for SHA-256 on the first scan. Later scans skip files whose size and modification time are unchanged.
+- **Verify all SHA-256** hashes every file again. Use this if you replaced weights while preserving both file size and modification time.
+
+Matching hashes reuse previous analysis. The local index at `user/anima-smart-adapter/index.json` stores paths, hashes, block counts, and scan errors. Sync after replacing a LoRA under the same name. If you replaced the base checkpoint, reload it in ComfyUI as well.
+
+## Block maps and credits
+
+The adapter recognizes `.blocks.N.` and `_blocks_N_` keys and leaves `llm_adapter` indices unchanged. It composes 28 → 52 automatically from the two maps in [mapping](mapping/).
+
+The maps come from [ComfyUI-Anima-Remap](https://github.com/shin131002/ComfyUI-Anima-Remap) and include the [upstream license](mapping/LICENSE). The 28 → 40 map is official. The upstream project reconstructed the 40 → 52 map by comparing checkpoints.
+
+For a compatible expansion that inserts blocks, add `mapping/expand_manifest_OLD_NEW.json` with `old_block_count`, `new_block_count`, and `insertion_positions`, then restart ComfyUI. Changes to layer dimensions or key formats may require code changes.
+
+See the [project license](LICENSE).
