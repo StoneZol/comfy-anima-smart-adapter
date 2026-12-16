@@ -1,0 +1,11 @@
+[project]
+name = "comfy-anima-smart-adapter"
+version = "0.1.0"
+description = "Per-LoRA Anima block remapping for Ultimate Lora Loader (Civitai)"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = ["safetensors"]
+
+[tool.comfy]
+PublisherId = "stone-zol"
+DisplayName = "Anima Smart Adapter"
